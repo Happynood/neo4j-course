@@ -1,0 +1,174 @@
+version: '3.8'
+
+services:
+  neo4j-core1:
+    image: neo4j:5.12.0-enterprise
+    container_name: neo4j-core1
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+      - "2003:2003"  # Для мониторинга
+    volumes:
+      - ./data/core1:/data
+      - ./logs/core1:/logs
+      - ./import:/import
+      - ./plugins:/plugins
+    environment:
+      NEO4J_AUTH: neo4j/production_secure_password
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: yes
+      NEO4J_dbms_mode: CORE
+      NEO4J_causal_clustering_initial_discovery_members: neo4j-core1:5000,neo4j-core2:5000,neo4j-core3:5000
+      NEO4J_causal_clustering_discovery_listen_address: :5000
+      NEO4J_causal_clustering_transaction_listen_address: :6000
+      NEO4J_causal_clustering_raft_listen_address: :7000
+      NEO4J_causal_clustering_replication_listen_address: :8000
+      NEO4J_dbms_connector_bolt_advertised__address: neo4j-core1:7687
+      NEO4J_dbms_logs_query_enabled: true
+      NEO4J_dbms_security_procedures_unrestricted: "gds.*,apoc.*"
+      NEO4J_dbms_security_procedures_allowlist: "gds.*,apoc.*"
+      NEO4J_server_metrics_enabled: true
+      NEO4J_server_metrics_prometheus_enabled: true
+      NEO4J_server_metrics_prometheus_endpoint: "/metrics"
+    networks:
+      - neo4j-cluster
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 16G
+        reservations:
+          memory: 8G
+
+  neo4j-core2:
+    image: neo4j:5.12.0-enterprise
+    container_name: neo4j-core2
+    ports:
+      - "7475:7474"
+      - "7688:7687"
+    environment:
+      NEO4J_AUTH: neo4j/production_secure_password
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: yes
+      NEO4J_dbms_mode: CORE
+      NEO4J_causal_clustering_initial_discovery_members: neo4j-core1:5000,neo4j-core2:5000,neo4j-core3:5000
+      NEO4J_causal_clustering_discovery_listen_address: :5000
+      NEO4J_causal_clustering_transaction_listen_address: :6000
+      NEO4J_causal_clustering_raft_listen_address: :7000
+      NEO4J_causal_clustering_replication_listen_address: :8000
+      NEO4J_dbms_connector_bolt_advertised__address: neo4j-core2:7687
+    volumes:
+      - ./data/core2:/data
+      - ./logs/core2:/logs
+      - ./plugins:/plugins
+    networks:
+      - neo4j-cluster
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 16G
+        reservations:
+          memory: 8G
+
+  neo4j-core3:
+    image: neo4j:5.12.0-enterprise
+    container_name: neo4j-core3
+    ports:
+      - "7476:7474"
+      - "7689:7687"
+    environment:
+      NEO4J_AUTH: neo4j/production_secure_password
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: yes
+      NEO4J_dbms_mode: CORE
+      NEO4J_causal_clustering_initial_discovery_members: neo4j-core1:5000,neo4j-core2:5000,neo4j-core3:5000
+      NEO4J_causal_clustering_discovery_listen_address: :5000
+      NEO4J_causal_clustering_transaction_listen_address: :6000
+      NEO4J_causal_clustering_raft_listen_address: :7000
+      NEO4J_causal_clustering_replication_listen_address: :8000
+      NEO4J_dbms_connector_bolt_advertised__address: neo4j-core3:7687
+    volumes:
+      - ./data/core3:/data
+      - ./logs/core3:/logs
+      - ./plugins:/plugins
+    networks:
+      - neo4j-cluster
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 16G
+        reservations:
+          memory: 8G
+
+  neo4j-read-replica:
+    image: neo4j:5.12.0-enterprise
+    container_name: neo4j-read-replica
+    ports:
+      - "7477:7474"
+      - "7690:7687"
+    environment:
+      NEO4J_AUTH: neo4j/production_secure_password
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: yes
+      NEO4J_dbms_mode: READ_REPLICA
+      NEO4J_causal_clustering_initial_discovery_members: neo4j-core1:5000,neo4j-core2:5000,neo4j-core3:5000
+      NEO4J_dbms_read__only: true
+    volumes:
+      - ./data/read-replica:/data
+      - ./logs/read-replica:/logs
+      - ./plugins:/plugins
+    networks:
+      - neo4j-cluster
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 8G
+        reservations:
+          memory: 4G
+
+  nginx:
+    image: nginx:alpine
+    container_name: neo4j-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/nginx/ssl
+    networks:
+      - neo4j-cluster
+    depends_on:
+      - neo4j-core1
+      - neo4j-core2
+      - neo4j-core3
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: neo4j-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    networks:
+      - neo4j-cluster
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: neo4j-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=grafana_secure_password
+    networks:
+      - neo4j-cluster
+    depends_on:
+      - prometheus
+
+networks:
+  neo4j-cluster:
+    driver: bridge
